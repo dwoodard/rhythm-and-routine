@@ -174,7 +174,7 @@ function script(src){
  })
 }
 function settings(){
- openSheet('Settings','<p>Install from Safari using Share → Add to Home Screen. Routines, recordings and audio files stay on this device. Clearing site data removes them.</p><p>Keep the app open for YouTube playback. A + indicates a partial total until all track lengths are available.</p>')
+ openSheet('Settings','<strong>VERSION 3</strong><button class=wide onclick="refreshApp()">Check for updates</button><p>Install from Safari using Share → Add to Home Screen. Routines, recordings and audio files stay on this device. Clearing site data removes them.</p><p>Keep the app open for YouTube playback. A + indicates a partial total until all track lengths are available.</p>')
 }
 function fmt(seconds){
  const t=Math.round(seconds)
@@ -348,4 +348,18 @@ async function playVideo(s,key){
  }})
  }catch{if(key===version){state(false,'Could not load YouTube. Tap Play to retry.');toggle.onclick=()=>{index--;nextSong()}}}
 }
-if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'})
+function refreshApp(){
+ location.replace('./index.html?refresh='+Date.now())
+}
+if('serviceWorker' in navigator){
+ const sw=navigator.serviceWorker
+ const controlled=!!sw.controller
+ sw.addEventListener('controllerchange',()=>{
+  if(controlled)$('#refresh').hidden=false
+ })
+ sw.register('./sw.js',{updateViaCache:'none'}).then(reg=>{
+  document.addEventListener('visibilitychange',()=>{
+   if(!document.hidden)reg.update().catch(()=>{})
+  })
+ }).catch(()=>{})
+}
