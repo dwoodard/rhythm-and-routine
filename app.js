@@ -25,15 +25,17 @@ async function save(next=idx){
  }catch{alert('Could not save. Check free storage. Changes will be reverted.');location.reload()}
 }
 function render(){
+ if(player.className==="running")return
  const {name,items}=current(),night=idx===1
  $('nav').innerHTML=lists.map((l,i)=>'<button class="'+(i===idx?'selected':'')+'" onclick="idx='+i+';render()">'+esc(l.name)+'</button>').join('')+'<button onclick="playlist(true)">＋ New</button>'
  $('nav .selected').scrollIntoView({block:'nearest',inline:'nearest'})
- $('main').innerHTML='<article class="'+(night?'night':'')+'"><strong>YOUR PLAYLIST</strong><h1>'+esc(name)+'</h1>'+items.length+' tasks · '+lengthLabel(items.flatMap(sequence))+
+ $('main').innerHTML='<article class="'+(night?'night':'')+'"><strong>YOUR PLAYLIST</strong><h1>'+esc(name)+'</h1>'+items.length+' tasks · '+lengthLabel(items.flatMap(tracks))+
  '<svg viewBox="0 0 360 145" preserveAspectRatio="none"><circle cx="267" cy="65" r="43" fill="#fff6cf"/>'+(night?'<circle cx="250" cy="49" r="37" fill="#655592"/>':'')+
  '<path fill="'+(night?'#554f92':'#ee9069')+'" d="M0 117Q75 57 165 91T360 59V145H0"/><path fill="'+(night?'#343867':'#527c72')+'" d="M0 125Q120 170 217 105T360 96V145H0"/><path fill="#293b50" d="M0 125Q96 96 206 128T360 110V145H0"/><text x="303" y="38" font-size="26" fill="#25304c">♫</text></svg>'+
  '<button id=play class=dark onclick="start()" '+(!items.length?'disabled':'')+'>▶　Play routine</button></article><div class="line spread"><h2>Up next</h2><button class=plain onclick="playlist(false)">Edit playlist</button></div>'+
- items.map((a,i)=>'<div class=row><span class=badge>'+esc(a.icon)+'</span><button class=grow onclick="edit('+i+')">'+esc(a.name)+'<small>'+esc(summary(a))+'</small></button><small>'+lengthLabel(sequence(a))+'</small><button aria-label="Move up" onclick="move('+i+')" '+(!i?'disabled':'')+'>↑</button></div>').join('')+
+ items.map((a,i)=>'<div class=row><span class=badge>'+esc(a.icon)+'</span><button class=grow onclick="edit('+i+')">'+esc(a.name)+'<small>'+esc(summary(a))+'</small></button><small>'+lengthLabel(tracks(a))+'</small><button aria-label="Move up" onclick="move('+i+')" '+(!i?'disabled':'')+'>↑</button></div>').join('')+
  '<button class=wide onclick="edit()">＋ Add task</button>'
+ prepare()
 }
 function move(i){let a=current().items;a.splice(i-1,0,a.splice(i,1)[0]);save()}
 function openSheet(title,body){
@@ -174,7 +176,7 @@ function script(src){
  })
 }
 function settings(){
- openSheet('Settings','<strong>VERSION 3</strong><button class=wide onclick="refreshApp()">Check for updates</button><p>Install from Safari using Share → Add to Home Screen. Routines, recordings and audio files stay on this device. Clearing site data removes them.</p><p>Keep the app open for YouTube playback. A + indicates a partial total until all track lengths are available.</p>')
+ openSheet('Settings','<strong>VERSION 4</strong><button class=wide onclick="refreshApp()">Check for updates</button><p>Install from Safari using Share → Add to Home Screen. Routines, recordings and audio files stay on this device. Clearing site data removes them.</p><p>Keep the app open for YouTube playback. A + indicates a partial total until all track lengths are available.</p>')
 }
 function fmt(seconds){
  const t=Math.round(seconds)
@@ -249,39 +251,53 @@ function clearTrack(){
  version++
  audio.onended=audio.onerror=audio.onplaying=audio.onpause=null
  audio.pause();audio.removeAttribute('src');audio.load();URL.revokeObjectURL(url)
- yt?.destroy?.();yt=null;$('#video').replaceChildren()
+ if(song?.source==='yt'&&ready&&yt.getPlayerState()!==0)yt.pauseVideo()
+ activeVideo=false;audio.loop=false;loops=0;lastTime=0
  quiet=since=0;song=null
 }
 function finish(){
- clearTrack();player.close();wake?.release();wake=null;render()
+ clearTrack();discardPlayer();player.close();player.className="";$("#video").hidden=false;inertHome(false);wake?.release();wake=null;render()
 }
 player.oncancel=finish
 async function keepAwake(){
- try{const lock=await navigator.wakeLock.request('screen');if(player.open)wake=lock;else lock.release()}catch{}
+ try{const lock=await navigator.wakeLock.request('screen');if(player.className==="running")wake=lock;else lock.release()}catch{}
 }
 document.addEventListener('visibilitychange',()=>{
- if(!player.open)return
+ if(player.className!=="running")return
  if(!document.hidden)keepAwake()
  else yt?.pauseVideo?.()
 })
-function start(){
- pos=-1;player.showModal();keepAwake();advance()
+function inertHome(value){
+ for(const node of document.querySelectorAll('header,nav,main,#mode,#refresh'))node.inert=value
+}
+let loops=0,lastTime=0
+function start(fromVideo=false){
+ if(player.className==='running')return
+ started=fromVideo
+ pos=-1;player.className='running'
+ if(!player.open)player.show()
+ inertHome(true);keepAwake();advance()
 }
 function advance(){
  task=current().items[++pos]
  if(!task){finish();openSheet('Routine complete!','<p>You finished '+esc(current().name)+'.</p><button class="dark wide" onclick="sheet.close()">Done</button>');return}
  $('#task').textContent=task.icon+' '+task.name
- queue=sequence(task);index=-1;nextSong()
+ queue=tracks(task);index=-1;nextSong()
 }
 function elapsed(){
  if(song.source==='silent')return quiet+(since?(Date.now()-since)/1000:0)
- if(song.source==='yt')return yt?.getCurrentTime?.()||0
+ if(song.source==='yt')return activeVideo?yt?.getCurrentTime?.()||0:0
+ if(song.substitute){
+  if(audio.currentTime+0.5<lastTime)loops++
+  lastTime=audio.currentTime
+  return loops*(Number.isFinite(audio.duration)?audio.duration:0)+lastTime
+ }
  return audio.currentTime||0
 }
 function clock(){
  if(!song)return
  const t=elapsed()
- if(song.source==='silent'&&t>=song.seconds)return nextSong()
+ if((song.substitute||song.source==='silent')&&t>=song.seconds)return nextSong()
  const future=queue.slice(index)
  const total=queue.reduce((sum,s)=>sum+(s.seconds||0),0)
  const left=Math.max(0,future.reduce((sum,s)=>sum+(s.seconds||0),0)-t)
@@ -302,6 +318,7 @@ function nextSong(){
  $('#step').textContent='TASK '+(pos+1)+' OF '+current().items.length+' · '+(s.source==='voice'?'VOICE':'TRACK '+(index+1-(task.voice?1:0))+' OF '+task.songs.length)
  $('#up').textContent=queue[index+1]?'Next · '+queue[index+1].title:current().items[pos+1]?'Next task · '+current().items[pos+1].name:'Last track'
  $('#skipTrack').hidden=index===queue.length-1
+ $('#video').hidden=s.source!=='yt'
  state(false);clock()
  if(s.source==='silent'){
  toggle.onclick=()=>{if(since){quiet=elapsed();since=0}else since=Date.now();state(!!since)}
@@ -313,7 +330,7 @@ function nextSong(){
  const play=()=>audio.play().catch(failed)
  audio.onended=()=>{if(key===version)nextSong()}
  audio.onplaying=()=>{if(key!==version)return
- if(isFinite(audio.duration)&&audio.duration>0){
+ if(!s.substitute&&isFinite(audio.duration)&&audio.duration>0){
  s.seconds=audio.duration
  if(s.source==='voice')task.voiceSeconds=s.seconds
  }
@@ -321,32 +338,104 @@ function nextSong(){
  audio.onpause=()=>{if(key===version)state(false)}
  audio.onerror=failed
  toggle.onclick=()=>audio.paused?play():audio.pause()
+ audio.loop=!!s.substitute
  audio.src=s.file?(url=URL.createObjectURL(s.file)):s.source+'.mp3'
  play()
 }
-async function playVideo(s,key){
+const localOnly=$('#localOnly')
+localOnly.checked=localStorage.getItem('rrLocal')==='yes'
+localOnly.onchange=()=>{
+ localStorage.setItem('rrLocal',localOnly.checked?'yes':'no')
+ render()
+}
+let ready=false,cued='',generation=0,started=false,activeVideo=false
+function tracks(a){
+ return sequence(a).map(s=>{
+  if(!localOnly.checked||s.source!=='yt')return s
+  const music=builtin(idx===1?'drift':'rise')
+  return {...music,seconds:s.seconds||music.seconds,substitute:true}
+ })
+}
+function discardPlayer(){
+ generation++;ready=false;cued='';activeVideo=false
+ const old=yt;yt=null;old?.destroy?.()
+ $('#video').replaceChildren()
+}
+function prepare(){
+ const items=current().items
+ const first=items.flatMap(sequence).find(s=>s.source==='yt')
+ $('#mode').hidden=!first
+ const preview=first&&!localOnly.checked&&sequence(items[0])[0]===first
+ if(player.className==='preview'){player.close();player.className=''}
+ if(!first||localOnly.checked){discardPlayer();return}
+ if(preview){
+  player.className='preview'
+  $('#step').textContent='Tap video to start · '+items[0].name
+  player.show()
+  $('#play').textContent='▶ Start routine'
+ }
+ if(yt&&cued===first.id)return
+ discardPlayer()
+ mountVideo(first.id)
+}
+function mountVideo(id){
+ const token=++generation
+ cued=id
+ youtubeAPI().then(()=>{
+  if(token!==generation)return
+  $('#video').innerHTML='<div id=embed></div>'
+  yt=new YT.Player('embed',{width:'100%',height:215,videoId:id,playerVars:{playsinline:1,origin:location.origin},events:{
+   onReady:()=>{
+    if(token!==generation)return
+    ready=true
+    if(song?.source==='yt')playVideo(song)
+   },
+   onStateChange:e=>{
+    if(token!==generation)return
+    if(player.className==='preview'&&[1,3].includes(e.data))start(true)
+    if(song?.source!=='yt')return
+    const actual=e.target.getVideoData?.()?.video_id
+    if(actual&&actual!==song.id)return
+    if(e.data===1){
+     activeVideo=true
+     learn(song,e.target);state(true)
+    }
+    if(e.data===0&&activeVideo){activeVideo=false;nextSong();return}
+    if(e.data===2&&activeVideo)state(false)
+   },
+   onAutoplayBlocked:()=>{
+    if(token===generation&&song?.source==='yt'&&!activeVideo)state(false,'Safari paused playback. Tap the video to continue.')
+   },
+   onError:()=>{
+    if(token===generation&&song?.source==='yt')state(false,'YouTube could not play this video. Skip it or choose another song.')
+   }
+  }})
+ }).catch(()=>{
+  if(token!==generation)return
+  cued=''
+  if(song?.source==='yt'){state(false,'YouTube unavailable. Tap Play to retry.');toggle.onclick=()=>playVideo(song)}
+  else if(player.className==='preview')$('#step').textContent='YouTube unavailable · Try ad-free mode'
+ })
+}
+function playVideo(s){
+ $('#video').hidden=false
  toggle.disabled=true
- try{
- await youtubeAPI()
- if(key!==version)return
- $('#video').innerHTML='<div id=embed></div>'
- yt=new YT.Player('embed',{width:'100%',height:215,videoId:s.id,playerVars:{playsinline:1,origin:location.origin},events:{
- onReady:e=>{
- if(key!==version)return
- toggle.onclick=()=>e.target.getPlayerState()===1?e.target.pauseVideo():e.target.playVideo()
- state(false,'Tap the video if playback does not start.')
- e.target.playVideo()
- },
- onStateChange:e=>{
- if(key!==version)return
- if(e.data===0){learn(s,e.target);nextSong();return}
- if(e.data===1){learn(s,e.target);state(true)}
- if(e.data===2)state(false)
- },
- onAutoplayBlocked:()=>{if(key===version)state(false,'Tap the video to start playback.')},
- onError:()=>{if(key===version)state(false,'This video cannot play here. Skip it or try another link.')}
- }})
- }catch{if(key===version){state(false,'Could not load YouTube. Tap Play to retry.');toggle.onclick=()=>{index--;nextSong()}}}
+ if(!ready){
+  if(!cued)mountVideo(s.id)
+  return
+ }
+ toggle.onclick=()=>yt.getPlayerState()===1?yt.pauseVideo():yt.playVideo()
+ state(false,'Starting '+s.title+'…')
+ if(started){
+  started=false
+  if(yt.getPlayerState()===1){activeVideo=true;state(true)}
+ }else if(cued!==s.id||yt.getPlayerState()===0){
+  cued=s.id
+  yt.loadVideoById(s.id)
+ }else{
+  yt.seekTo(0,true)
+  yt.playVideo()
+ }
 }
 function refreshApp(){
  location.replace('./index.html?refresh='+Date.now())

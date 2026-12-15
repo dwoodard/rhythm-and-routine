@@ -1,5 +1,5 @@
-const cacheName='rhythm-routine-v3'
-const files=['index.html','app.js?v=3','songs.js?v=3','icon.png','small.png','manifest.webmanifest','rise.mp3','drift.mp3']
+const cacheName='rhythm-routine-v4'
+const files=['index.html','app.js?v=4','songs.js?v=4','icon.png','small.png','manifest.webmanifest','rise.mp3','drift.mp3']
 self.oninstall=e=>e.waitUntil((async()=>{
  const cache=await caches.open(cacheName)
  await cache.addAll(files.map(path=>new Request(path,{cache:'reload'})))
