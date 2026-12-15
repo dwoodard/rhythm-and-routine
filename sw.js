@@ -1,5 +1,5 @@
-const cacheName='rhythm-routine-v5'
-const files=['index.html','app.js?v=5','songs.js?v=5','icon.png','small.png','manifest.webmanifest','music/encode.js','music/lame.min.js','rise.mp3','drift.mp3']
+const cacheName='rhythm-routine-v9'
+const files=['index.html','app.js?v=9','songs.js?v=9','bundled-songs.js?v=9','instructions.js?v=9','icon.png','small.png','manifest.webmanifest','music/encode.js','music/lame.min.js','instructions/hope-morning-start.mp3','instructions/hope-say-your-prayers.mp3','instructions/hope-brush-your-teeth.mp3','instructions/hope-do-your-chores.mp3','instructions/hope-do-your-hair.mp3','instructions/hope-get-dressed.mp3','instructions/hope-put-your-clothes-away.mp3','instructions/hope-put-on-your-pajamas.mp3','instructions/hope-do-the-dishes.mp3','instructions/hope-clean-up-the-table.mp3','instructions/hope-do-a-quick-clean.mp3','instructions/hope-put-your-toys-away.mp3','instructions/hope-eat-breakfast.mp3','instructions/hope-go-to-bed.mp3','instructions/hope-morning-finish.mp3','instructions/hope-night-finish.mp3']
 self.oninstall=e=>e.waitUntil((async()=>{
  const cache=await caches.open(cacheName)
  await cache.addAll(files.map(path=>new Request(path,{cache:'reload'})))

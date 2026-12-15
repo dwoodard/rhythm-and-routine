@@ -1,9 +1,42 @@
 const $=s=>document.querySelector(s), sheet=$('#sheet'), player=$('#player')
 const esc=s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;')
-const item=(name,icon,min,source='rise')=>({name,icon,min,source})
+const exampleTracks={
+ dressed:["Wham! - Wake Me Up Before You Go-Go (Official Video) [pIgZ7gMze7A].mp3",'Wake Me Up Before You Go-Go'],
+ breakfast:["Katrina & The Waves - Walking On Sunshine (Official Music Video) [iPUmE-tne5U].mp3",'Walking on Sunshine'],
+ morningTeeth:["Smash Mouth - All Star [L_jWHffIx5E].mp3",'All Star'],
+ bag:["WALK THE MOON - Shut Up and Dance (Official Video) [6JCLY0Rlx6Q].mp3",'Shut Up and Dance'],
+ clothes:["Mark Ronson - Uptown Funk (Official Video) ft. Bruno Mars [OPf0YbXqDm0].mp3",'Uptown Funk'],
+ pajamas:["OFFICIAL Somewhere over the Rainbow - Israel ＂IZ＂ Kamakawiwoʻole [V1bFr2SWP1I].mp3",'Somewhere Over the Rainbow'],
+ eveningTeeth:["Jason Mraz - I'm Yours (Official Video) [4K Remaster] [EkHTsc9PU2A].mp3",'I’m Yours'],
+ story:["Garth Brooks - To Make You Feel My Love.mp3",'To Make You Feel My Love']
+}
+function exampleSong(key){
+ const [fileName,title]=exampleTracks[key],entry=bundledSongs.find(([name])=>name===fileName)
+ return {source:'bundled',id:'bundled:'+fileName,title,seconds:entry?.[1]||0}
+}
+const exampleByTask={'Get dressed':'dressed','Eat breakfast':'breakfast','Brush your teeth':'morningTeeth','Pack your bag':'bag','Pick up clothes':'clothes','Put on pajamas':'pajamas','Story time':'story'}
+function exampleForTask(name,source){
+ const key=name==='Brush your teeth'&&source==='drift'?'eveningTeeth':exampleByTask[name]||(source==='drift'?'pajamas':'dressed')
+ return exampleSong(key)
+}
+const item=(name,icon,song,voiceClip)=>({name,icon,songs:song?[song]:[],...(voiceClip?{voiceClip}:{})})
 let lists=[
- {name:'Morning',items:[item('Get dressed','👕',4),item('Eat breakfast','🥣',12),item('Brush your teeth','🪥',2),item('Pack your bag','🎒',3)]},
- {name:'Evening',items:[item('Pick up clothes','🧺',4,'drift'),item('Put on pajamas','🌙',3,'drift'),item('Brush your teeth','🪥',2,'drift'),item('Story time','📖',10,'drift')]}
+ {name:'Morning',items:[
+  item('Start the day','☀️',null,'morning-start'),
+  item('Get dressed','👕',exampleSong('dressed'),'get-dressed'),
+  item('Eat breakfast','🥣',exampleSong('breakfast'),'eat-breakfast'),
+  item('Brush your teeth','🪥',exampleSong('morningTeeth'),'brush-your-teeth'),
+  item('Say your prayers','🙏',null,'say-your-prayers'),
+  item('Ready for the day','⭐',null,'morning-finish')
+ ]},
+ {name:'Evening',items:[
+  item('Put your clothes away','🧺',exampleSong('clothes'),'put-your-clothes-away'),
+  item('Put on your pajamas','🌙',exampleSong('pajamas'),'put-on-your-pajamas'),
+  item('Brush your teeth','🪥',exampleSong('eveningTeeth'),'brush-your-teeth'),
+  item('Say your prayers','🙏',null,'say-your-prayers'),
+  item('Go to bed','🛏️',exampleSong('story'),'go-to-bed'),
+  item('All set for bed','⭐',null,'night-finish')
+ ]}
 ],idx=0,db
 const current=()=>lists[idx]
 const request=indexedDB.open('rhythm-routine',1)
@@ -68,28 +101,33 @@ function edit(i=current().items.length){
  const items=current().items,a={...(items[i]||{name:'',icon:'🎵',songs:[]})}
  a.songs=a.songs.map(s=>({...s}))
  openSheet(items[i]?'Edit task':'New task','<label>Task<input id=name maxlength=80 value="'+esc(a.name)+'" placeholder="Brush your teeth"></label><div class="line spread"><label style="width:30%">Symbol<input id=icon maxlength=8 value="'+esc(a.icon)+'"></label><div><small>Task length</small><b id=total></b></div></div>'+
- '<label>Voice instruction</label><button class=wide id=record>● Record instruction</button><div id=clip></div>'+
+ '<label>Voice instruction<select id=instruction aria-label="Choose a Hope instruction"></select></label><small>Choose Hope or record your own.</small><button class=wide id=record>● Record instruction</button><div id=clip></div>'+
  '<h2>Songs <span id=count></span></h2><div id=queue></div><small>Each song plays once, in order. Total includes your voice.</small>'+
- '<label>My songs<input type=search id=filter placeholder="Search saved songs"></label><select id=suggest aria-label="Choose a song"></select>'+importControls()+
- '<select id=builtin aria-label="Add built-in music"><option value="">＋ Built-in music</option><option value=rise>Sunny steps · 0:32</option><option value=drift>Moonlight · 0:48</option></select>'+
+ '<label>Available songs<input type=search id=filter placeholder="Search songs"></label><select id=suggest aria-label="Choose a song"></select>'+importControls()+
  '<button class="wide dark" id=save>Save task</button>'+(items[i]?'<button class="wide red" id=delete>Delete task</button>':''))
- const rec=$('#record'),done=$('#save')
+ const rec=$('#record'),done=$('#save'),instruction=$('#instruction')
  let recorder,url,closed=false
  sheet.onclose=()=>{closed=true;sheet.querySelector('audio')?.pause();sheet.onclose=null;recorder?.stream.getTracks().forEach(t=>t.stop());URL.revokeObjectURL(url)}
  function preview(){
  URL.revokeObjectURL(url)
- $('#clip').innerHTML=a.voice?'<audio controls></audio><button id=remove class=plain>Remove recording</button>':''
- if(a.voice){
- $('#clip audio').src=url=URL.createObjectURL(a.voice)
- $('#remove').onclick=()=>{delete a.voice;delete a.voiceSeconds;preview();draw()}
+  url=undefined
+  const selected=findInstruction(a.voiceClip),title=a.voice?'Your recording':selected?.title
+  $('#clip').innerHTML=title?'<small>'+esc(title)+'</small><audio controls></audio><button id=remove class=plain>Remove instruction</button>':''
+  if(title){
+  $('#clip audio').src=a.voice?(url=URL.createObjectURL(a.voice)):selected.url
+  $('#remove').onclick=()=>{delete a.voice;delete a.voiceSeconds;delete a.voiceClip;instruction.value='';preview();draw()}
  }
+  rec.textContent=a.voice?'● Record again':selected?'● Record instead':'● Record instruction'
  }
+ instruction.replaceChildren(new Option('＋ Choose a Hope instruction',''),...instructionClips.map(clip=>new Option(clip.title,clip.id)))
+ instruction.value=a.voiceClip||''
+ instruction.onchange=()=>{delete a.voice;delete a.voiceSeconds;if(instruction.value)a.voiceClip=instruction.value;else delete a.voiceClip;preview();draw()}
  preview()
  rec.onclick=async()=>{
  if(recorder?.state==='recording'){recorder.stop();rec.disabled=true;return}
  let stream
  try{
- rec.disabled=done.disabled=true
+ rec.disabled=done.disabled=instruction.disabled=true
  $('#clip audio')?.pause()
  stream=await navigator.mediaDevices.getUserMedia({audio:true})
  if(closed){stream.getTracks().forEach(t=>t.stop());return}
@@ -100,11 +138,11 @@ function edit(i=current().items.length){
  stream.getTracks().forEach(t=>t.stop())
  if(closed)return
  const blob=new Blob(chunks,{type:recorder.mimeType})
- if(blob.size){a.voice=blob;a.voiceSeconds=(performance.now()-started)/1000;preview();draw();measure(blob,a,'voiceSeconds',draw)}else alert('Empty recording. Try again.')
- rec.disabled=done.disabled=false;rec.textContent='● Record again'
+ if(blob.size){a.voice=blob;delete a.voiceClip;instruction.value='';a.voiceSeconds=(performance.now()-started)/1000;preview();draw();measure(blob,a,'voiceSeconds',draw)}else alert('Empty recording. Try again.')
+ rec.disabled=done.disabled=instruction.disabled=false;rec.textContent='● Record again'
  }
  const started=performance.now();recorder.start();rec.textContent='■ Stop recording';rec.disabled=false
- }catch{stream?.getTracks().forEach(t=>t.stop());alert('Allow microphone access on HTTPS to record.');rec.disabled=done.disabled=false}
+ }catch{stream?.getTracks().forEach(t=>t.stop());alert('Allow microphone access on HTTPS to record.');rec.disabled=done.disabled=instruction.disabled=false}
  }
  function draw(){
  if(closed)return
@@ -116,7 +154,7 @@ function edit(i=current().items.length){
   const match=document.createElement('select')
   match.className='match';match.setAttribute('aria-label','Match '+a.songs[n].title)
   listOptions(match,'','Choose local copy')
-  match.onchange=()=>{if(match.value){a.songs[n]=songRef(collection.get(match.value));draw()}}
+  match.onchange=()=>{if(match.value){a.songs[n]=songRef(findSong(match.value));draw()}}
   row.firstChild.append(match)
  }
  row.children[1].onclick=()=>{a.songs.splice(n-1,0,a.songs.splice(n,1)[0]);draw()}
@@ -127,20 +165,19 @@ function edit(i=current().items.length){
  function options(){listOptions(pick,$('#filter').value)}
  options();draw()
  $('#filter').oninput=options
- pick.onchange=()=>{if(pick.value){a.songs.push(songRef(collection.get(pick.value)));pick.value='';draw()}}
- $('#builtin').onchange=e=>{if(e.target.value){a.songs.push(builtin(e.target.value));e.target.value='';draw()}}
+ pick.onchange=()=>{if(pick.value){a.songs.push(songRef(findSong(pick.value)));pick.value='';draw()}}
  connectImport(()=>{options();draw()})
  done.onclick=()=>{
  a.name=$('#name').value.trim();a.icon=$('#icon').value.trim()||'🎵'
  if(!a.name)return alert('Enter a task name.')
 
- if(!a.songs.length&&!a.voice)return alert('Add a song or record an instruction.')
+ if(!a.songs.length&&!a.voice&&!a.voiceClip)return alert('Add a song or voice instruction.')
  items[i]=a;save()
  }
  if($('#delete'))$('#delete').onclick=()=>{if(confirm('Delete this task?')){items.splice(i,1);save()}}
 }
 function settings(){
- openSheet('Settings','<strong>VERSION 5</strong><button class=wide onclick="refreshApp()">Check for updates</button><p>Use Songs to import music once and reuse it in any task. Songs and recordings are stored in this browser. Keep your originals. Clearing site data removes local music and routines.</p><small>MP3 encoding by <a href="https://lame.sourceforge.net/">LAME</a> via <a href="https://github.com/zhuker/lamejs">lamejs</a> · <a href="music/LICENSE.txt">LGPL</a></small>')
+ openSheet('Settings','<strong>VERSION 9</strong><button class=wide onclick="refreshApp()">Check for updates</button><p>Included songs and Hope voice instructions are available in every task. You can also import music or record your own instructions. Imported songs, recordings and routines are stored in this browser.</p><small>MP3 encoding by <a href="https://lame.sourceforge.net/">LAME</a> via <a href="https://github.com/zhuker/lamejs">lamejs</a> · <a href="music/LICENSE.txt">LGPL</a></small>')
 }
 function fmt(seconds){
  const t=Math.round(seconds)
@@ -151,35 +188,49 @@ function lengthLabel(songs){
  const seconds=songs.reduce((n,s)=>n+(s.seconds||0),0)
  return songs.some(s=>!s.seconds)?(seconds?fmt(seconds)+'+':'Pending'):fmt(seconds)
 }
+function voiceInstruction(a){
+ if(a.voice)return {source:'voice',file:a.voice,title:'Voice instruction',seconds:a.voiceSeconds}
+ const clip=findInstruction(a.voiceClip)
+ return clip?{source:'instruction',id:clip.id,url:clip.url,title:clip.title,seconds:clip.seconds}:null
+}
 function sequence(a){
- return a.voice?[{source:'voice',file:a.voice,title:'Voice instruction',seconds:a.voiceSeconds},...a.songs]:a.songs
+ const voice=voiceInstruction(a)
+ return voice?[voice,...a.songs]:a.songs
 }
 function summary(a){
  if(a.songs.some(missing))return 'Needs local audio · '+a.songs.filter(missing).length
- const count=a.songs.length
- return (a.voice?'Voice'+(count?' + ':''):'')+(count>1?count+' songs':a.songs[0]?.title||'')
-}
-function builtin(source){
- return source==='rise'?{source,title:'Sunny steps',seconds:32}:{source,title:'Moonlight',seconds:48}
+ const count=a.songs.length,voice=voiceInstruction(a)
+ return (voice?'Voice'+(count?' + ':''):'')+(count>1?count+' songs':a.songs[0]?.title||'')
 }
 function videoSong(id){
  return {...(catalog.flat().find(s=>s.id===id)||{id,title:'YouTube · '+id,source:'yt'}),...meta[id]}
 }
 const meta=JSON.parse(localStorage.getItem('rrLengths')||'{}')
 const collection=new Map()
+const instructionCollection=new Map(instructionClips.map(clip=>[clip.id,clip]))
+const findInstruction=id=>instructionCollection.get(id)
+const catalogTitles=new Map(catalog.flat().map(song=>[song.id,song.title]))
+const bundledCollection=new Map(bundledSongs.map(([fileName,seconds,bytes])=>{
+ const videoId=fileName.match(/\[([\w-]{11})\]\.mp3$/i)?.[1]
+ const fallback=fileName.replace(/\.mp3$/i,'').replace(/\s*\[[\w-]{11}\]$/,'')
+ const record={source:'bundled',id:'bundled:'+fileName,fileName,title:catalogTitles.get(videoId)||fallback,seconds,bytes,url:'songs/'+encodeURIComponent(fileName)}
+ return [record.id,record]
+}))
+const availableSongs=()=>[...bundledCollection.values(),...collection.values()]
+const findSong=id=>bundledCollection.get(id)||collection.get(id)
 function songRef(record){
  const {id,title,seconds}=record
- return {source:'library',id,title,seconds}
+ return {source:record.source||'library',id,title,seconds}
 }
-function listOptions(select,query='',label='＋ Choose a saved song'){
+function listOptions(select,query='',label='＋ Choose a song'){
  select.replaceChildren(new Option(label,''))
- for(const r of [...collection.values()].sort((a,b)=>a.title.localeCompare(b.title))){
+ for(const r of availableSongs().sort((a,b)=>a.title.localeCompare(b.title))){
   if(r.title.toLowerCase().includes(query.toLowerCase()))select.append(new Option(r.title+' · '+fmt(r.seconds),r.id))
  }
- if(select.options.length===1)select.options[0].text=query?'No matching songs':'Import songs below'
+ if(select.options.length===1)select.options[0].text=query?'No matching songs':'No songs available'
 }
 function missing(s){
- return s.source==='yt'||s.source==='apple'||(s.source==='library'&&!collection.has(s.id))
+ return s.source==='yt'||s.source==='apple'||(s.source==='library'&&!collection.has(s.id))||(s.source==='bundled'&&!bundledCollection.has(s.id))
 }
 function saveRecord(record){
  return new Promise((resolve,reject)=>{
@@ -236,24 +287,27 @@ function connectImport(refresh){
 }
 function library(){
  if(!db)return
- openSheet('My songs',importControls()+'<p id=stats></p><input type=search id=search placeholder="Search saved songs"><audio controls hidden id=sample></audio><div id=libraryList></div>')
+ openSheet('Songs',importControls()+'<p id=stats></p><input type=search id=search placeholder="Search songs"><audio controls hidden id=sample></audio><div id=libraryList></div>')
  const sample=$('#sample')
  let url
- sheet.onclose=()=>{sample.pause();URL.revokeObjectURL(url);sheet.onclose=null}
+ sheet.onclose=()=>{sample.pause();sample.removeAttribute('src');URL.revokeObjectURL(url);sheet.onclose=null}
  function draw(){
-  const songs=[...collection.values()].sort((a,b)=>a.title.localeCompare(b.title))
-  $('#stats').textContent=songs.length+' songs · '+(songs.reduce((n,r)=>n+r.file.size,0)/1e6).toFixed(1)+' MB on this device'
+  const songs=availableSongs().sort((a,b)=>a.title.localeCompare(b.title))
+  const imported=[...collection.values()]
+  $('#stats').textContent=bundledCollection.size+' included · '+imported.length+' imported'+(imported.length?' · '+(imported.reduce((n,r)=>n+r.file.size,0)/1e6).toFixed(1)+' MB on this device':'')
   const box=$('#libraryList')
   box.replaceChildren()
   for(const r of songs){
    if(!r.title.toLowerCase().includes($('#search').value.toLowerCase()))continue
    const row=document.createElement('div')
    row.className='row'
-   row.innerHTML='<button class=grow>▶ '+esc(r.title)+'<small>'+fmt(r.seconds)+' · '+(r.file.size/1e6).toFixed(1)+' MB</small></button><button aria-label="Remove file">✕</button>'
+   const included=r.source==='bundled'
+   row.innerHTML='<button class=grow>▶ '+esc(r.title)+'<small>'+fmt(r.seconds)+' · '+(included?'Included':(r.file.size/1e6).toFixed(1)+' MB')+'</small></button>'+(included?'':'<button aria-label="Remove file">✕</button>')
    row.firstChild.onclick=()=>{
-    URL.revokeObjectURL(url);sample.hidden=false;sample.src=url=URL.createObjectURL(r.file);sample.play().catch(()=>{})
+    sample.pause();URL.revokeObjectURL(url);url=undefined;sample.hidden=false
+    sample.src=included?r.url:(url=URL.createObjectURL(r.file));sample.play().catch(()=>{})
    }
-   row.lastChild.onclick=()=>{
+   if(!included)row.lastChild.onclick=()=>{
     if(lists.some(l=>l.items.some(a=>a.songs.some(s=>s.source==='library'&&s.id===r.id))))return alert('Remove this song from your tasks first.')
     if(!confirm('Remove '+r.title+' from this device?'))return
     const tx=db.transaction('data','readwrite')
@@ -283,9 +337,10 @@ function upgrade(){
  for(const a of lists.flatMap(l=>l.items)){
  if(!a.songs){
  const {source,min,file,link}=a
- a.songs=[source==='file'?{source,file,title:file.name}:source==='yt'?videoSong(youtube(link)):source==='silent'?{source,title:'Quiet time',seconds:min*60}:source==='apple'?{source,title:a.apple.title+' · unavailable'}:builtin(source)]
+  a.songs=[source==='file'?{source,file,title:file.name}:source==='yt'?videoSong(youtube(link)):source==='silent'?{source,title:'Quiet time',seconds:min*60}:source==='apple'?{source,title:a.apple.title+' · unavailable'}:exampleForTask(a.name,source)]
  delete a.file
  }
+ a.songs=a.songs.map(s=>s.source==='rise'||s.source==='drift'?exampleForTask(a.name,s.source):s)
  if(a.voice&&!a.voiceSeconds)measure(a.voice,a,'voiceSeconds',render)
  for(const s of a.songs){
  if(s.source==='file'&&!s.seconds)measure(s.file,s,'seconds',render)
@@ -365,7 +420,8 @@ function nextSong(){
  if(++index>=queue.length)return advance()
  song=queue[index]
  const key=version,s=song
- $('#step').textContent='TASK '+(pos+1)+' OF '+current().items.length+' · '+(s.source==='voice'?'VOICE':'TRACK '+(index+1-(task.voice?1:0))+' OF '+task.songs.length)
+ const isInstruction=s.source==='voice'||s.source==='instruction'
+ $('#step').textContent='TASK '+(pos+1)+' OF '+current().items.length+' · '+(isInstruction?'VOICE':'TRACK '+(index+1-(voiceInstruction(task)?1:0))+' OF '+task.songs.length)
  $('#up').textContent=queue[index+1]?'Next · '+queue[index+1].title:current().items[pos+1]?'Next task · '+current().items[pos+1].name:'Last track'
  $('#skipTrack').hidden=index===queue.length-1
  state(false);clock()
@@ -385,8 +441,9 @@ function nextSong(){
  audio.onpause=()=>{if(key===version)state(false)}
  audio.onerror=failed
  toggle.onclick=()=>audio.paused?play():audio.pause()
- const file=s.source==='library'?collection.get(s.id).file:s.file
- audio.src=file?(url=URL.createObjectURL(file)):s.source+'.mp3'
+ const record=s.source==='library'||s.source==='bundled'?findSong(s.id):null
+ const file=record?.file||s.file
+ audio.src=file?(url=URL.createObjectURL(file)):(s.url||record?.url||s.source+'.mp3')
  play()
 }
 function refreshApp(){
