@@ -1,5 +1,5 @@
-const cacheName='rhythm-routine-v1'
-self.oninstall=e=>e.waitUntil(caches.open(cacheName).then(c=>c.addAll(['./','index.html','app.js','icon.png','small.png','manifest.webmanifest','rise.mp3','drift.mp3'])))
+const cacheName='rhythm-routine-v2'
+self.oninstall=e=>e.waitUntil(caches.open(cacheName).then(c=>c.addAll(['./','index.html','app.js','songs.js','icon.png','small.png','manifest.webmanifest','rise.mp3','drift.mp3'].map(path=>new Request(path,{cache:'reload'})))))
 self.onactivate=e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('rhythm-routine-')&&k!==cacheName).map(k=>caches.delete(k)))))
 self.onfetch=e=>{
  const r=e.request
